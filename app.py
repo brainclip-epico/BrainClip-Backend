@@ -21,13 +21,12 @@ def download_video():
     filename = f"/tmp/{uuid.uuid4()}.mp4"
     
     ydl_opts = {
-        'format': 'best',
+        'format': 'best[ext=mp4]/best',
         'outtmpl': filename,
         'cookiefile': 'cookies.txt',
-        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'extractor_args': {
             'youtube': {
-                'player_client': ['android', 'web']
+                'player_client': ['tv', 'ios', 'web']
             }
         }
     }
