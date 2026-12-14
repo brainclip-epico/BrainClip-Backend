@@ -9,21 +9,21 @@ CORS(app)
 
 @app.route('/', methods=['GET'])
 def home():
-    return "BrainClip Backend is Running!"
+    return "BrainClip Backend is Running"
 
 @app.route('/download', methods=['POST'])
 def download_video():
-    data = request.get_json()
-    url = data.get('url')
-
-    if not url:
+    data = request.json
+    if not data or 'url' not in data:
         return jsonify({"error": "No URL provided"}), 400
-
+    
+    url = data['url']
     filename = f"/tmp/{uuid.uuid4()}.mp4"
+    
     ydl_opts = {
-        'format': 'best[ext=mp4]/best',
+        'format': 'best',
         'outtmpl': filename,
-        'quiet': True,
+        'cookiefile': 'cookies.txt',
         'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'extractor_args': {
             'youtube': {
@@ -31,7 +31,7 @@ def download_video():
             }
         }
     }
-
+    
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             ydl.download([url])
