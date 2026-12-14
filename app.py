@@ -15,7 +15,7 @@ def home():
 def download_video():
     data = request.get_json()
     url = data.get('url')
-    
+
     if not url:
         return jsonify({"error": "No URL provided"}), 400
 
@@ -23,7 +23,13 @@ def download_video():
     ydl_opts = {
         'format': 'best[ext=mp4]/best',
         'outtmpl': filename,
-        'quiet': True
+        'quiet': True,
+        'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['android', 'web']
+            }
+        }
     }
 
     try:
@@ -36,4 +42,4 @@ def download_video():
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port)
-  
+    
