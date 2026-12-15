@@ -18,7 +18,7 @@ def extract_video_id(url):
 @app.route('/', methods=['GET'])
 def home():
     return jsonify({
-        "status": "BrainClip Backend Running (RapidAPI Fixed)",
+        "status": "BrainClip Backend Running (Optimized Fast Mode)",
         "api_configured": bool(RAPIDAPI_KEY)
     })
 
@@ -40,16 +40,23 @@ def download_video():
     params = {"id": video_id}
 
     try:
-        res = requests.get(api_url, headers=headers, params=params, timeout=30)
+        res = requests.get(api_url, headers=headers, params=params, timeout=25)
         result = res.json()
 
         formats = result.get("formats", [])
         mp4_url = None
 
+        # सबसे पहले हल्का Combined MP4 (360p / itag 18) चुनें ताकि फ़ोन पर तेज़ प्रोसेस हो
         for f in formats:
-            if "mp4" in f.get("mimeType", "") and f.get("url"):
+            if f.get("itag") == 18 and f.get("url"):
                 mp4_url = f["url"]
                 break
+
+        # अगर itag 18 न मिले तो कोई भी छोटा Combined MP4 लें
+        if not mp4_url:
+            mp4_formats = [f for f in formats if "mp4" in f.get("mimeType", "") and f.get("url")]
+            if mp4_formats:
+                mp4_url = mp4_formats[-1]["url"]
 
         if not mp4_url:
             for f in result.get("adaptiveFormats", []):
@@ -58,7 +65,7 @@ def download_video():
                     break
 
         if not mp4_url:
-            return jsonify({"error": "No MP4 stream returned by API", "details": result}), 500
+            return jsonify({"error": "No MP4 stream returned by API"}), 500
 
         dl_headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -75,7 +82,7 @@ def download_video():
                     f.write(chunk)
 
         if not os.path.exists(file_path) or os.path.getsize(file_path) < 10000:
-            return jsonify({"error": "CDN blocked server IP", "stream_url": mp4_url}), 502
+            return jsonify({"error": "Downloaded file was empty"}), 502
 
         return send_file(file_path, as_attachment=True, download_name="video.mp4", mimetype="video/mp4")
 
