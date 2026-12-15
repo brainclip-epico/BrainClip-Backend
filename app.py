@@ -18,7 +18,7 @@ def extract_video_id(url):
 @app.route('/', methods=['GET'])
 def home():
     return jsonify({
-        "status": "BrainClip Backend Running (Optimized Fast Mode)",
+        "status": "BrainClip Backend Running (Smart Fallback Mode)",
         "api_configured": bool(RAPIDAPI_KEY)
     })
 
@@ -43,29 +43,39 @@ def download_video():
         res = requests.get(api_url, headers=headers, params=params, timeout=25)
         result = res.json()
 
+        # अगर RapidAPI ने कोटा या कोई एरर मैसेज भेजा है तो साफ़ दिखाएं
+        if res.status_code != 200 or "message" in result:
+            api_msg = result.get("message") or result.get("error") or f"API Status {res.status_code}"
+            return jsonify({"error": f"RapidAPI Error: {api_msg}"}), 502
+
         formats = result.get("formats", [])
+        adaptive = result.get("adaptiveFormats", [])
         mp4_url = None
 
-        # सबसे पहले हल्का Combined MP4 (360p / itag 18) चुनें ताकि फ़ोन पर तेज़ प्रोसेस हो
+        # 1. सबसे पहले 360p Combined MP4 (itag 18) ढूंढें
         for f in formats:
             if f.get("itag") == 18 and f.get("url"):
                 mp4_url = f["url"]
                 break
 
-        # अगर itag 18 न मिले तो कोई भी छोटा Combined MP4 लें
+        # 2. कोई भी अन्य Combined MP4 ढूंढें
         if not mp4_url:
-            mp4_formats = [f for f in formats if "mp4" in f.get("mimeType", "") and f.get("url")]
-            if mp4_formats:
-                mp4_url = mp4_formats[-1]["url"]
-
-        if not mp4_url:
-            for f in result.get("adaptiveFormats", []):
-                if "video/mp4" in f.get("mimeType", "") and f.get("url"):
+            for f in formats:
+                if "mp4" in f.get("mimeType", "") and f.get("url"):
                     mp4_url = f["url"]
                     break
 
+        # 3. अगर Combined न मिले तो adaptiveFormats में से सबसे छोटा MP4 वीडियो लें
         if not mp4_url:
-            return jsonify({"error": "No MP4 stream returned by API"}), 500
+            mp4_adaptive = [f for f in adaptive if "video/mp4" in f.get("mimeType", "") and f.get("url")]
+            if mp4_adaptive:
+                mp4_url = mp4_adaptive[-1]["url"]
+
+        if not mp4_url:
+            status_info = result.get("status", "unknown")
+            return jsonify({
+                "error": f"Stream locked by YouTube (status: {status_info}). Try another public non-live video."
+            }), 500
 
         dl_headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -82,7 +92,7 @@ def download_video():
                     f.write(chunk)
 
         if not os.path.exists(file_path) or os.path.getsize(file_path) < 10000:
-            return jsonify({"error": "Downloaded file was empty"}), 502
+            return jsonify({"error": "Downloaded file was empty (0 bytes)"}), 502
 
         return send_file(file_path, as_attachment=True, download_name="video.mp4", mimetype="video/mp4")
 
