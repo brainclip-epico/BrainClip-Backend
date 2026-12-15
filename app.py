@@ -3,13 +3,20 @@ from flask_cors import CORS
 import yt_dlp
 import os
 import uuid
+import shutil
 
 app = Flask(__name__)
 CORS(app)
 
 @app.route('/', methods=['GET'])
 def home():
-    return "BrainClip Backend is Running"
+    return jsonify({
+        "status": "BrainClip Backend Running",
+        "yt_dlp_version": yt_dlp.version.__version__,
+        "ffmpeg_installed": shutil.which("ffmpeg") is not None,
+        "node_installed": shutil.which("node") is not None,
+        "cookies_found": os.path.exists("cookies.txt")
+    })
 
 @app.route('/download', methods=['POST'])
 def download_video():
@@ -18,23 +25,40 @@ def download_video():
         return jsonify({"error": "No URL provided"}), 400
     
     url = data['url']
-    filename = f"/tmp/{uuid.uuid4()}.mp4"
+    file_id = str(uuid.uuid4())
+    output_template = f"/tmp/{file_id}.%(ext)s"
     
     ydl_opts = {
-        'format': 'best[ext=mp4]/best',
-        'outtmpl': filename,
-        'cookiefile': 'cookies.txt',
-        'extractor_args': {
+        'format': 'bv*+ba/b',
+        'outtmpl': output_template,
+        'merge_output_format': 'mp4',
+        'noplaylist': True,
+        'verbose': True,
+    }
+    
+    if os.path.exists('cookies.txt'):
+        ydl_opts['cookiefile'] = 'cookies.txt'
+        # कुकीज़ के साथ केवल web और mweb क्लाइंट ही सपोर्टेड हैं
+        ydl_opts['extractor_args'] = {
             'youtube': {
-                'player_client': ['tv', 'ios', 'web']
+                'player_client': ['web', 'mweb']
             }
         }
-    }
+    else:
+        ydl_opts['extractor_args'] = {
+            'youtube': {
+                'player_client': ['tv_embedded', 'android_vr']
+            }
+        }
     
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            ydl.download([url])
-        return send_file(filename, as_attachment=True, download_name="video.mp4")
+            info = ydl.extract_info(url, download=True)
+            downloaded_file = ydl.prepare_filename(info)
+            mp4_file = f"/tmp/{file_id}.mp4"
+            final_path = mp4_file if os.path.exists(mp4_file) else downloaded_file
+            
+        return send_file(final_path, as_attachment=True, download_name="video.mp4")
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
