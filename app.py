@@ -43,7 +43,6 @@ def download_video():
         res = requests.get(api_url, headers=headers, params=params, timeout=30)
         result = res.json()
 
-        # Combined MP4 (ऑडियो + वीडियो) सबसे पहले चुनें (जैसे itag 18 या 22)
         formats = result.get("formats", [])
         mp4_url = None
 
@@ -61,12 +60,29 @@ def download_video():
         if not mp4_url:
             return jsonify({"error": "No MP4 stream returned by API", "details": result}), 500
 
-        # असली ब्राउज़र हेडर के साथ डाउनलोड करें ताकि 0-byte फ़ाइल न आए
         dl_headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
             "Referer": "https://www.youtube.com/"
         }
 
         file_path = f"/tmp/{uuid.uuid4()}.mp4"
-        with requests.
-        
+        video_data = requests.get(mp4_url, headers=dl_headers, stream=True, timeout=60)
+        video_data.raise_for_status()
+
+        with open(file_path, "wb") as f:
+            for chunk in video_data.iter_content(chunk_size=16384):
+                if chunk:
+                    f.write(chunk)
+
+        if not os.path.exists(file_path) or os.path.getsize(file_path) < 10000:
+            return jsonify({"error": "CDN blocked server IP", "stream_url": mp4_url}), 502
+
+        return send_file(file_path, as_attachment=True, download_name="video.mp4", mimetype="video/mp4")
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port)
+    
