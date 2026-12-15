@@ -14,7 +14,8 @@ def home():
         "status": "BrainClip Backend Running",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg_installed": shutil.which("ffmpeg") is not None,
-        "node_installed": shutil.which("node") is not None
+        "node_installed": shutil.which("node") is not None,
+        "cookies_found": os.path.exists("cookies.txt")
     })
 
 @app.route('/download', methods=['POST'])
@@ -27,18 +28,21 @@ def download_video():
     file_id = str(uuid.uuid4())
     output_template = f"/tmp/{file_id}.%(ext)s"
     
-    # बिना कुकीज़ के android_vr और tv_embedded क्लाइंट्स क्लाउड IP पर सबसे बेहतर चलते हैं
     ydl_opts = {
         'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
         'outtmpl': output_template,
         'merge_output_format': 'mp4',
         'noplaylist': True,
+        'nocheckcertificate': True,
         'extractor_args': {
             'youtube': {
-                'player_client': ['android_vr', 'tv_embedded', 'mediaconnect']
+                'player_client': ['mweb', 'web', 'tv_embedded']
             }
         }
     }
+    
+    if os.path.exists('cookies.txt'):
+        ydl_opts['cookiefile'] = 'cookies.txt'
     
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
