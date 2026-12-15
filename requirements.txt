@@ -1,5 +1,4 @@
 flask
 flask-cors
-yt-dlp>=2026.1.1
+requests
 gunicorn
-bgutil-ytdlp-pot-provider
