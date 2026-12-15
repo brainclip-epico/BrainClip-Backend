@@ -18,7 +18,7 @@ def extract_video_id(url):
 @app.route('/', methods=['GET'])
 def home():
     return jsonify({
-        "status": "BrainClip Backend Running (RapidAPI Mode)",
+        "status": "BrainClip Backend Running (RapidAPI Fixed)",
         "api_configured": bool(RAPIDAPI_KEY)
     })
 
@@ -43,9 +43,8 @@ def download_video():
         res = requests.get(api_url, headers=headers, params=params, timeout=30)
         result = res.json()
 
-        # Combined MP4 स्ट्रीम (जिसमें ऑडियो और वीडियो दोनों हों) सबसे पहले चुनें
+        # Combined MP4 (ऑडियो + वीडियो) सबसे पहले चुनें (जैसे itag 18 या 22)
         formats = result.get("formats", [])
-        adaptive_formats = result.get("adaptiveFormats", [])
         mp4_url = None
 
         for f in formats:
@@ -53,30 +52,21 @@ def download_video():
                 mp4_url = f["url"]
                 break
 
-        # अगर formats में न मिले तो adaptiveFormats से MP4 लें
         if not mp4_url:
-            for f in adaptive_formats:
+            for f in result.get("adaptiveFormats", []):
                 if "video/mp4" in f.get("mimeType", "") and f.get("url"):
                     mp4_url = f["url"]
                     break
 
         if not mp4_url:
-            return jsonify({"error": "Could not fetch MP4 stream", "details": result}), 500
+            return jsonify({"error": "No MP4 stream returned by API", "details": result}), 500
 
-        # वीडियो को /tmp में डाउनलोड करके फ्रंटएंड को भेजें
+        # असली ब्राउज़र हेडर के साथ डाउनलोड करें ताकि 0-byte फ़ाइल न आए
+        dl_headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://www.youtube.com/"
+        }
+
         file_path = f"/tmp/{uuid.uuid4()}.mp4"
-        video_data = requests.get(mp4_url, stream=True, timeout=60)
-        with open(file_path, "wb") as f:
-            for chunk in video_data.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
-
-        return send_file(file_path, as_attachment=True, download_name="video.mp4")
-
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port)
-    
+        with requests.
+        
