@@ -1,21 +1,25 @@
 from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
-import yt_dlp
+import requests
 import os
 import uuid
-import shutil
+import re
 
 app = Flask(__name__)
 CORS(app)
 
+RAPIDAPI_KEY = os.environ.get("RAPIDAPI_KEY", "a8a88fec3amsh018990c156bcf5fp1b1b1ejsn8c7c8437b948")
+RAPIDAPI_HOST = "ytstream-download-youtube-videos.p.rapidapi.com"
+
+def extract_video_id(url):
+    match = re.search(r"(?:v=|\/|youtu\.be\/)([0-9A-Za-z_-]{11})", url)
+    return match.group(1) if match else None
+
 @app.route('/', methods=['GET'])
 def home():
     return jsonify({
-        "status": "BrainClip Backend Running",
-        "yt_dlp_version": yt_dlp.version.__version__,
-        "ffmpeg_installed": shutil.which("ffmpeg") is not None,
-        "node_installed": shutil.which("node") is not None,
-        "cookies_found": os.path.exists("cookies.txt")
+        "status": "BrainClip Backend Running (RapidAPI Mode)",
+        "api_configured": bool(RAPIDAPI_KEY)
     })
 
 @app.route('/download', methods=['POST'])
@@ -23,35 +27,52 @@ def download_video():
     data = request.json
     if not data or 'url' not in data:
         return jsonify({"error": "No URL provided"}), 400
-    
-    url = data['url']
-    file_id = str(uuid.uuid4())
-    output_template = f"/tmp/{file_id}.%(ext)s"
-    
-    ydl_opts = {
-        'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
-        'outtmpl': output_template,
-        'merge_output_format': 'mp4',
-        'noplaylist': True,
-        'nocheckcertificate': True,
-        'extractor_args': {
-            'youtube': {
-                'player_client': ['mweb', 'web', 'tv_embedded']
-            }
-        }
+
+    video_id = extract_video_id(data['url'])
+    if not video_id:
+        return jsonify({"error": "Invalid YouTube URL"}), 400
+
+    api_url = f"https://{RAPIDAPI_HOST}/dl"
+    headers = {
+        "x-rapidapi-key": RAPIDAPI_KEY,
+        "x-rapidapi-host": RAPIDAPI_HOST
     }
-    
-    if os.path.exists('cookies.txt'):
-        ydl_opts['cookiefile'] = 'cookies.txt'
-    
+    params = {"id": video_id}
+
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            downloaded_file = ydl.prepare_filename(info)
-            mp4_file = f"/tmp/{file_id}.mp4"
-            final_path = mp4_file if os.path.exists(mp4_file) else downloaded_file
-            
-        return send_file(final_path, as_attachment=True, download_name="video.mp4")
+        res = requests.get(api_url, headers=headers, params=params, timeout=30)
+        result = res.json()
+
+        # Combined MP4 स्ट्रीम (जिसमें ऑडियो और वीडियो दोनों हों) सबसे पहले चुनें
+        formats = result.get("formats", [])
+        adaptive_formats = result.get("adaptiveFormats", [])
+        mp4_url = None
+
+        for f in formats:
+            if "mp4" in f.get("mimeType", "") and f.get("url"):
+                mp4_url = f["url"]
+                break
+
+        # अगर formats में न मिले तो adaptiveFormats से MP4 लें
+        if not mp4_url:
+            for f in adaptive_formats:
+                if "video/mp4" in f.get("mimeType", "") and f.get("url"):
+                    mp4_url = f["url"]
+                    break
+
+        if not mp4_url:
+            return jsonify({"error": "Could not fetch MP4 stream", "details": result}), 500
+
+        # वीडियो को /tmp में डाउनलोड करके फ्रंटएंड को भेजें
+        file_path = f"/tmp/{uuid.uuid4()}.mp4"
+        video_data = requests.get(mp4_url, stream=True, timeout=60)
+        with open(file_path, "wb") as f:
+            for chunk in video_data.iter_content(chunk_size=8192):
+                if chunk:
+                    f.write(chunk)
+
+        return send_file(file_path, as_attachment=True, download_name="video.mp4")
+
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
